@@ -54,7 +54,7 @@ const VISITOR_ID = `p_${'v'.repeat(22)}`;
 
 /** Sends `body` to the address as JSON. */
 function save(body) {
-  return jarRoute.POST(new Request('http://app.invalid/api/jar', {
+  return jarRoute.POST(localPageRequest('http://app.invalid/api/jar', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
@@ -90,7 +90,7 @@ test('anyone but the owner is refused, and no jar is made', async () => {
 
 test('a body sent as anything but JSON is refused before it is read, and nothing is saved', async () => {
   // A page on another website can send plain text or a form here without asking first; never JSON.
-  const send = (type) => jarRoute.POST(new Request('http://app.invalid/api/jar', {
+  const send = (type) => jarRoute.POST(localPageRequest('http://app.invalid/api/jar', {
     method: 'POST',
     ...(type === null ? { body: new TextEncoder().encode(JSON.stringify(JAR)) } : { headers: { 'content-type': type }, body: JSON.stringify(JAR) }),
   }));
@@ -98,7 +98,7 @@ test('a body sent as anything but JSON is refused before it is read, and nothing
     await assertRefused(await send(type), 415, 'error.saveRefused');
   }
   assert.equal(await findJarFor(JAR_OWNER_ID), undefined);
-  const broken = await jarRoute.POST(new Request('http://app.invalid/api/jar', {
+  const broken = await jarRoute.POST(localPageRequest('http://app.invalid/api/jar', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: '{"walletAddress":',
@@ -184,3 +184,9 @@ test('the address answers a save only: no reading, and no question from another 
   assert.equal(asked.headers.get('access-control-allow-origin'), null);
   assert.equal(asked.headers.get('allow'), 'POST');
 });
+
+function localPageRequest(input, init) {
+  const request = new Request(input, init);
+  request.headers.set('host', 'localhost');
+  return request;
+}

@@ -11,16 +11,19 @@
  *    `null`, and the send button rests for the same reasons ({@link sendRests}).
  *  - {@link outcomeOf}: what the form shows once `sendTip` answered.
  *  - {@link afterTyping}: what stays of that once the visitor types again.
+ *  - {@link afterLateEnd}: what it becomes once a tip's end is told late.
  *
- * A tip that was handed to the network and may still go through is never
- * offered again as it is. The button rests until the visitor changes a box,
- * and the warning with its link stays on the page until the next press: a
- * second tip sent while the first is unknown could make the visitor pay twice.
+ * While a tip that was handed to the network may still go through, the wallet
+ * sends no other one: that could make the visitor pay twice. The boxes and the
+ * button rest until "Check again" was told how the first one ended
+ * (`held-change.tsx`). Only if the browser loses its note of that tip, the
+ * warning stands in the form, and the button rests until a box is changed.
  *
  * Pure, with no network: nothing here sends anything.
  */
 
 import type { Locale } from '../lib/i18n/index.js';
+import type { HeldEnded } from '../lib/stellar/held-change.ts';
 import type { StellarProblem } from '../lib/stellar/network.ts';
 import type { TipRequest, TipSent } from '../lib/stellar/tip-jar.ts';
 
@@ -37,7 +40,7 @@ export type TipOutcome =
    * it may still go through. `edited` turns true once the visitor changed a
    * box afterwards, which is what lets them send again.
    */
-  | { readonly kind: 'pending'; readonly hash: string; readonly edited: boolean }
+  | { readonly kind: 'pending'; readonly stroops: bigint; readonly hash: string; readonly edited: boolean }
   /** The tip did not go through, and the public record holds nothing of it. */
   | { readonly kind: 'refused'; readonly reason: StellarProblem };
 
@@ -47,7 +50,7 @@ export type TipPress = {
   readonly locale: Locale;
   /** The connected wallet, which pays and signs. */
   readonly from: string;
-  /** Whether anything on the wallet card is underway, a tip on its way included. */
+  /** Whether anything on the wallet card is underway, or a tip of this wallet may still go through. */
   readonly busy: boolean;
   /** The jar the tip is for. */
   readonly jar: Jar;
@@ -82,7 +85,7 @@ export function tipToSend(press: TipPress): TipRequest | null {
 /** What the form shows after `sendTip` answered `answer` for a tip of `stroops`. */
 export function outcomeOf(answer: TipSent, stroops: bigint): TipOutcome {
   if (answer.ok) return { kind: 'sent', stroops, hash: answer.hash };
-  if (answer.reason === 'still-pending' && answer.hash !== null) return { kind: 'pending', hash: answer.hash, edited: false };
+  if (answer.reason === 'still-pending' && answer.hash !== null) return { kind: 'pending', stroops, hash: answer.hash, edited: false };
   return { kind: 'refused', reason: answer.reason };
 }
 
@@ -97,6 +100,19 @@ export function afterTyping(outcome: TipOutcome | null): TipOutcome | null {
   if (outcome === null || outcome.kind === 'sent') return outcome;
   if (outcome.kind === 'pending') return outcome.edited ? outcome : { ...outcome, edited: true };
   return null;
+}
+
+/**
+ * The outcome once the wallet's last held tip has `ended`
+ * (`lib/stellar/held-change.ts`), told by "Check again" here or in another
+ * tab. If it is the tip that the form waits for, it is a thank-you like any
+ * other, or nothing: the wallet card says how it ended. The end of another tip
+ * changes nothing. An end without a reference is about the wallet's one note,
+ * which this browser could not read.
+ */
+export function afterLateEnd(outcome: TipOutcome | null, ended: HeldEnded | null): TipOutcome | null {
+  if (outcome?.kind !== 'pending' || ended === null || (ended.hash !== null && ended.hash !== outcome.hash)) return outcome;
+  return ended.end === 'went-through' ? { kind: 'sent', stroops: outcome.stroops, hash: outcome.hash } : null;
 }
 
 /**

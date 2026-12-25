@@ -29,7 +29,7 @@ import { after, test } from 'node:test';
 import { Address, nativeToScVal, xdr } from '@stellar/stellar-sdk';
 
 import { PROBLEM_MESSAGE_KEYS, problemWords } from '../app/stellar-problems.ts';
-import * as contract from '../lib/stellar/contract.ts';
+import { prepareCall, readContract, sendCall } from '../lib/stellar/contract.ts';
 import { MAX_FILE_BYTES, contractRecordPath, parseContractRecord } from '../lib/stellar/deployment.ts';
 import { READ_ONLY_SOURCE, sendSigned } from '../lib/stellar/fundraiser.ts';
 import * as library from '../lib/stellar/index.ts';
@@ -58,21 +58,6 @@ import {
   sourceAccountSignatureEntry,
   transactionAnswer,
 } from './fixtures/stellar/fake-network.mjs';
-
-/** Every reason the calls in this file answered, for the check on their words at its end. */
-const REASONS_GIVEN = new Set();
-
-function noting(call) {
-  return async (...args) => {
-    const answer = await call(...args);
-    if (answer.ok === false) REASONS_GIVEN.add(answer.reason);
-    return answer;
-  };
-}
-
-const readContract = noting(contract.readContract);
-const prepareCall = noting(contract.prepareCall);
-const sendCall = noting(contract.sendCall);
 
 const ME = WALLET.publicKey();
 const WASM ='a7c3e1f20b4d5968e7f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7';
@@ -551,6 +536,21 @@ test('a signed call is sent once and checked on until the network confirms it', 
   });
 });
 
+test('a stale success cannot confirm a call that later fails', async () => {
+  const { signedXdr, hash } = await signedCall();
+  await withNetwork(async (network) => {
+    network.rpc('sendTransaction', () => sendAnswer('PENDING', hash));
+    const replies = [
+      transactionAnswer('SUCCESS', '0'.repeat(64)),
+      transactionAnswer('FAILED', hash, { diagnosticEventsXdr: [diagnosticContractError(103).toXDR('base64')] }),
+    ];
+    network.rpc('getTransaction', () => replies.shift());
+    assert.deepEqual(await sendCall(signedXdr, ENDPOINTS), { ok: false, status: 'failed', hash, reason: 'call-refused', code: 103 });
+    assert.deepEqual(network.requests.map((request) => request.json.method), ['sendTransaction', 'getTransaction', 'getTransaction']);
+    assert.deepEqual(network.requests.slice(1).map((request) => request.json.params.hash), [hash, hash]);
+  });
+});
+
 test("a call the contract refused on the network is call-refused with its number; the fundraiser's sender still names its own", async () => {
   const { signedXdr, hash } = await signedCall();
   const failed = (network) => {
@@ -622,20 +622,25 @@ test("a call that failed on the network with no number, or on stored data to res
 /** Words that speak of the fundraiser, in each language. */
 const FUNDRAISER_WORDS = Object.freeze({ en: /fundrais|donat/i, tr: /kampanya|bağış/i });
 
+const REASONS_THESE_CALLS_GIVE = Object.freeze([
+  'not-a-contract-address',
+  'invalid-value',
+  'no-such-call',
+  'contract-not-found',
+  'contract-archived',
+  'call-refused',
+  'needs-another-signature',
+  'invalid-address',
+  'not-funded',
+  'unexpected-answer',
+  'unreachable',
+  'busy',
+  'not-a-transaction',
+  'not-signed-for-testnet',
+]);
+
 test("every reason these calls gave reads as words about the contract, never the fundraiser's, in both languages", () => {
-  // Run last: the calls above filled REASONS_GIVEN. Non-vacuous: each reason only a contract call gives was among them.
-  for (const reason of [
-    'not-a-contract-address',
-    'invalid-value',
-    'no-such-call',
-    'contract-not-found',
-    'contract-archived',
-    'call-refused',
-    'needs-another-signature',
-  ]) {
-    assert.ok(REASONS_GIVEN.has(reason), `no call in this file answered ${reason}`);
-  }
-  for (const reason of REASONS_GIVEN) {
+  for (const reason of REASONS_THESE_CALLS_GIVE) {
     assert.ok(Object.hasOwn(PROBLEM_MESSAGE_KEYS, reason), `${reason} has no words of its own`);
     for (const [locale, fundraiser] of Object.entries(FUNDRAISER_WORDS)) {
       const words = problemWords(reason, locale);

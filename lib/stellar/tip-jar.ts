@@ -15,7 +15,8 @@
  *    asks first whether the jar's wallet can receive at all.
  *  - {@link sendTip}: built, signed in the visitor's wallet (`signWithWallet`)
  *    and sent (`submitSigned`), each step reported through `onStage`. A tip
- *    whose fate the network did not tell is `still-pending`, never "try again".
+ *    whose fate the network did not tell is `still-pending`, never "try again":
+ *    the wallet sends no other one until its end is known (`held-change.ts`).
  *  - {@link loadTips}: one page of the jar's tips, newest first, and where the
  *    next, older page starts.
  *
@@ -27,6 +28,7 @@
 import { Memo, Transaction, TransactionBuilder } from '@stellar/stellar-sdk';
 
 import { signWithWallet } from './freighter.ts';
+import { sendHeld } from './held-change.ts';
 import { buildPayment, loadBalances, submitSigned } from './horizon.ts';
 import { isRecord, joinUrl, requestJson } from './http.ts';
 import {
@@ -133,10 +135,10 @@ const NO_STAGES = (): void => {};
 
 /**
  * Answers to a tip already handed to the network that do not say what became
- * of it: the network's service failed, or answered something this app does
- * not know. Such a tip may still go through.
+ * of it: the network stopped waiting, its service failed, or it answered
+ * something this app does not know. Such a tip may still go through.
  */
-const FATE_NOT_TOLD: ReadonlySet<StellarProblem> = new Set<StellarProblem>(['unreachable', 'unexpected-answer']);
+const FATE_NOT_TOLD: readonly StellarProblem[] = ['still-pending', 'unreachable', 'unexpected-answer'];
 
 /**
  * Sends a tip: built, signed in the visitor's wallet, then sent once. The
@@ -146,25 +148,32 @@ const FATE_NOT_TOLD: ReadonlySet<StellarProblem> = new Set<StellarProblem>(['unr
  * Once the tip was handed to the network, only a clear "no" is a refusal to
  * try again after. When the network did not tell (it stopped waiting, failed
  * or answered oddly), the answer is `still-pending`: a second tip sent then
- * could make the visitor pay twice.
+ * could make the visitor pay twice. So until the first one's end is known, a
+ * tip from the same wallet, in any tab of this browser, is not even built:
+ * the answer is `another-change`.
  */
 export async function sendTip(
   request: TipRequest,
   onStage: (stage: TipStage) => void = NO_STAGES,
   endpoints?: Endpoints,
 ): Promise<TipSent> {
-  onStage('preparing');
-  const built = await buildTip(request, endpoints);
-  if (!built.ok) return { ok: false, reason: built.reason, hash: null };
-  onStage('approving');
-  const signed = await signWithWallet(built.xdr, request.from);
-  if (!signed.ok) return { ok: false, reason: signed.reason, hash: null };
-  onStage('sending');
-  const sent = await submitSigned(signed.signedXdr, endpoints);
-  if (sent.ok) return { ok: true, hash: sent.hash };
-  const hash = sent.hash ?? null;
-  if (hash !== null && FATE_NOT_TOLD.has(sent.reason)) return { ok: false, reason: 'still-pending', hash };
-  return { ok: false, reason: sent.reason, hash };
+  return sendHeld<TipSent>(
+    request.from,
+    async () => {
+      onStage('preparing');
+      const built = await buildTip(request, endpoints);
+      if (!built.ok) return { ok: false, reason: built.reason, hash: null };
+      onStage('approving');
+      const signed = await signWithWallet(built.xdr, request.from);
+      return signed.ok ? signed : { ok: false, reason: signed.reason, hash: null };
+    },
+    async (signedXdr) => {
+      onStage('sending');
+      const sent = await submitSigned(signedXdr, endpoints);
+      return sent.ok ? sent : { ok: false, reason: sent.reason, hash: sent.hash ?? null };
+    },
+    FATE_NOT_TOLD,
+  );
 }
 
 /* ------------------------------------------------------------------------ */
@@ -191,6 +200,7 @@ export type Tip = {
   readonly stroops: bigint;
   /** The note that came with it, `''` when there was none. A stranger wrote it: show it as plain text only. */
   readonly note: string;
+  readonly noteUnavailable?: boolean;
   /** When the network took it, always written like "2026-12-04T19:21:07Z". */
   readonly sentAt: string;
   /** The payment's reference code, for `explorerTxUrl`. */
@@ -254,6 +264,7 @@ function isMoment(value: unknown): value is string {
 function readNote(carrier: Record<string, unknown>): string {
   if (carrier.memo_type !== 'text' || typeof carrier.memo !== 'string') return '';
   const clean = carrier.memo.replace(NOT_FOR_A_PAGE, ' ').trim();
+  if (!/[\p{L}\p{N}\p{P}\p{S}]/u.test(clean.replace(/[\p{Default_Ignorable_Code_Point}\u2800]/gu, ''))) return '';
   return Array.from(clean).slice(0, NOTE_MAX_BYTES).join('');
 }
 
@@ -303,7 +314,21 @@ function readTip(entry: Record<string, unknown>, id: string): Tip | null {
 export async function loadTips(jar: string, older: string | null = null, endpoints?: Endpoints): Promise<TipsReading> {
   if (!isAccountAddress(jar)) return { ok: false, reason: 'invalid-address' };
   if (older !== null && (typeof older !== 'string' || !PLACE_SHAPE.test(older))) return UNEXPECTED;
-  const query = new URLSearchParams({ order: 'desc', limit: String(TIPS_PAGE_SIZE), join: 'transactions' });
+  // One large transaction can fill an entire page. Retry the same cursor
+  // without joining transactions. A missing note must never hide older tips.
+  const first = await readPage(jar, older, TIPS_PAGE_SIZE, endpoints);
+  return !first.ok && first.reason === 'unreachable' ? readPage(jar, older, 2, endpoints, false) : first;
+}
+
+async function loadNote(horizonUrl: string, hash: string): Promise<string | null> {
+  const answer = await requestJson(joinUrl(horizonUrl, `transactions/${hash}`), { method: 'GET', timeoutMs: READ_TIMEOUT_MS });
+  if (answer.kind !== 'answer' || answer.status !== 200 || !isRecord(answer.body) || answer.body.hash !== hash) return null;
+  return readNote(answer.body);
+}
+
+async function readPage(jar: string, older: string | null, limit: number, endpoints?: Endpoints, joined = true): Promise<TipsReading> {
+  const query = new URLSearchParams({ order: 'desc', limit: String(limit) });
+  if (joined) query.set('join', 'transactions');
   if (older !== null) query.set('cursor', older);
   const { horizonUrl } = resolveEndpoints(endpoints);
   const answer = await requestJson(`${joinUrl(horizonUrl, `accounts/${jar}/payments`)}?${query.toString()}`, {
@@ -316,7 +341,7 @@ export async function loadTips(jar: string, older: string | null = null, endpoin
   if (answer.status >= 500) return { ok: false, reason: 'unreachable' };
   if (answer.status !== 200 || !isRecord(answer.body) || !isRecord(answer.body._embedded)) return UNEXPECTED;
   const entries = answer.body._embedded.records;
-  if (!Array.isArray(entries) || entries.length > TIPS_PAGE_SIZE) return UNEXPECTED;
+  if (!Array.isArray(entries) || entries.length > limit) return UNEXPECTED;
   const tips: Tip[] = [];
   let last: string | null = null;
   for (const entry of entries) {
@@ -325,10 +350,21 @@ export async function loadTips(jar: string, older: string | null = null, endpoin
     }
     last = entry.paging_token;
     if (!isTipTo(jar, entry)) continue;
-    const tip = readTip(entry, last);
+    const tip = readTip(joined ? entry : { ...entry, transaction: {} }, last);
     if (tip === null) return UNEXPECTED;
     tips.push(tip);
   }
   // A full page may have more behind it; a short one is the end of the record.
-  return { ok: true, state: 'listed', tips, older: entries.length === TIPS_PAGE_SIZE ? last : null };
+  const next = entries.length === limit ? last : null;
+  if (joined) return { ok: true, state: 'listed', tips, older: next };
+  // Only the two records on the small page can request notes. Each distinct
+  // reference has already passed the hash check in readTip.
+  const notes = new Map<string, Promise<string | null>>();
+  const recovered = await Promise.all(tips.map(async (tip) => {
+    const pending = notes.get(tip.hash) ?? loadNote(horizonUrl, tip.hash);
+    notes.set(tip.hash, pending);
+    const note = await pending;
+    return note === null ? { ...tip, noteUnavailable: true } : { ...tip, note };
+  }));
+  return { ok: true, state: 'listed', tips: recovered, older: next };
 }

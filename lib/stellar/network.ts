@@ -89,6 +89,8 @@ export const STELLAR_PROBLEMS = Object.freeze([
   'bad-signature',
   'rejected',
   'still-pending',
+  'record-gone',
+  'another-change',
   // The contract.
   'contract-missing',
   'not-a-fundraiser',

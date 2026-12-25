@@ -9,7 +9,8 @@
  * is sent is what the wallet signed; a "no" in the wallet sends nothing; when
  * the network says a clear no after the visitor approved, the reason is
  * named; and when the network does not tell what became of the tip, the
- * answer is "it may still arrive", never "try again".
+ * answer is "it may still arrive", never "try again", and the wallet is asked
+ * for no other tip until its end is known.
  * (Inside Tellop's preview no wallet is asked at all: the kit's own check,
  * `tests/stellar-freighter-browser.test.mjs`, holds `signWithWallet` to that.)
  *
@@ -51,6 +52,8 @@ const OWN_BROWSER = Object.freeze({ protocol: 'http:', origin: 'http://tip-jar.l
 
 const listeners = new Set();
 const asked = [];
+/** What the page keeps in the browser. */
+const kept = new Map();
 let approves = true;
 
 /** A wallet that is installed, set to the test network, and signs as the visitor unless told to say no. */
@@ -73,6 +76,11 @@ function walletAnswer(message) {
 
 const page = {
   location: OWN_BROWSER,
+  localStorage: {
+    getItem: (name) => kept.get(name) ?? null,
+    setItem: (name, value) => kept.set(name, value),
+    removeItem: (name) => kept.delete(name),
+  },
   postMessage(message) {
     if (message?.source !== ASKED_BY_PAGE) return;
     asked.push(message);
@@ -203,6 +211,12 @@ test('when the network does not tell what became of a sent tip, it may still arr
     assert.deepEqual(sent, { ok: false, reason: 'still-pending', hash: readBack(signRequest().transactionXdr).hash().toString('hex') }, label);
     assert.deepEqual(stages, ['preparing', 'approving', 'sending'], label);
     assert.equal(requests.filter((request) => request.method === 'POST').length, 1, `${label}: sent once, never again by itself`);
+
+    // Another tip, as long as nobody knows how this one ended: nothing is asked of the wallet or the network.
+    const second = await tipIn({}, answer);
+    assert.deepEqual(second.sent, { ok: false, reason: 'another-change', hash: sent.hash }, label);
+    assert.deepEqual([second.stages, second.requests, asked], [[], [], []], label);
+    kept.clear();
   }
 });
 

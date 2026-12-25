@@ -20,20 +20,20 @@ import { WalletCard } from './wallet-card.tsx';
  * (`jar-sign.tsx`) and the wallet card with the tip form in it. On the right:
  * the jar's meter and its tips, read from the public record. On a phone they
  * follow each other in that order. It joins the two with one count: each tip
- * that goes through raises it, and the list then reads the record again, once.
+ * that goes through raises it, and so does the late end of one that the page
+ * waited for. The list then reads the record again, once.
  */
 export function JarCounter({ locale, jar }: { readonly locale: Locale; readonly jar: Jar }) {
   const links = useOutsidePreview();
   const [tipsSent, setTipsSent] = useState(0);
+  const tipEnded = () => setTipsSent((count) => count + 1);
 
   return (
     <>
       <section aria-labelledby="jar-title" className="jar-action">
         <JarSign jar={jar} links={links} locale={locale} />
-        <WalletCard intro={t('tip.cardIntro', locale)} links={links} locale={locale} title={t('tip.cardTitle', locale)}>
-          {(wallet) => (
-            <TipForm jar={jar} links={links} locale={locale} onSent={() => setTipsSent((count) => count + 1)} wallet={wallet} />
-          )}
+        <WalletCard intro={t('tip.cardIntro', locale)} links={links} locale={locale} onLateEnd={tipEnded} title={t('tip.cardTitle', locale)}>
+          {(wallet) => <TipForm jar={jar} links={links} locale={locale} onSent={tipEnded} wallet={wallet} />}
         </WalletCard>
       </section>
       <div className="jar-side">

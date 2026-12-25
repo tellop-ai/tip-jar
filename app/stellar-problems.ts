@@ -43,6 +43,8 @@ export const PROBLEM_MESSAGE_KEYS: Readonly<Record<StellarProblem, string>> = Ob
   'bad-signature': 'error.stellarBadSignature',
   rejected: 'error.stellarRejected',
   'still-pending': 'error.stellarStillPending',
+  'record-gone': 'error.stellarRecordGone',
+  'another-change': 'error.stellarAnotherChange',
   'contract-missing': 'error.stellarContractMissing',
   'not-a-fundraiser': 'error.stellarNotAFundraiser',
   archived: 'error.stellarArchived',

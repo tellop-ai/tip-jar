@@ -599,3 +599,22 @@ test('a wrong jar address or a wrong place is refused before the network is aske
     assert.equal(network.requests.length, 0);
   });
 });
+
+test('an unreadable full page retries from the same place with a smaller page', async () => {
+  await withNetwork(async (network) => {
+    let n = 0;
+    network.horizon(`accounts/${JAR}/payments`, () => ++n === 1
+      ? new Response(' '.repeat(1_100_000)) : paymentsPage(pageOf(2, 99)));
+    network.horizon(`transactions/${referenceOf('99')}`, () =>
+      Response.json({ hash: referenceOf('99'), memo_type: 'text', memo: 'one note' }));
+    network.horizon(`transactions/${referenceOf('98')}`, () => new Response(' '.repeat(1_100_000)));
+    const page = await loadTips(JAR, '100', ENDPOINTS);
+    assert.equal(page.ok, true);
+    assert.equal(page.older, '98');
+    assert.equal(network.requests.length, 4);
+    assert.match(network.requests[1].url, /limit=2&cursor=100$/);
+    assert.equal(page.tips[0].note, 'one note');
+    assert.equal(page.tips[1].noteUnavailable, true);
+    assert.equal(page.tips[1].id, '98');
+  });
+});

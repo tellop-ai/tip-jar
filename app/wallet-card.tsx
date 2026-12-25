@@ -17,12 +17,15 @@ import { loadBalances } from '../lib/stellar/horizon.ts';
 import { balanceToStroops, explorerTxUrl } from '../lib/stellar/network.ts';
 import type { StellarProblem } from '../lib/stellar/network.ts';
 
+import { HeldChangeLine, useHeldChange } from './held-change.tsx';
+import type { HeldChangeView } from './held-change.tsx';
 import { JarNote } from './jar-note.tsx';
 import { problemWords } from './stellar-problems.ts';
 import { balanceAfter, staysWhileRead } from './tip-balance.ts';
 import type { BalanceState } from './tip-balance.ts';
 import { shortAddress, testMoneyWords } from './tip-text.ts';
 import { VARIAL_SITE } from './varial.ts';
+import { walletAtLoad } from './wallet-at-load.ts';
 import { waitView, watchChanges } from './wallet-wait.ts';
 import type { ChangeWait } from './wallet-wait.ts';
 
@@ -46,11 +49,14 @@ import type { ChangeWait } from './wallet-wait.ts';
  *    cleared): "Get test XLM";
  *  - connected with test XLM: the caller's part. It stays when a later
  *    reading of the test XLM fails: the amount is then marked as maybe out of
- *    date, with "Try again" beside it (`tip-balance.ts`).
+ *    date, with "Try again" beside it (`tip-balance.ts`);
+ *  - whatever its test XLM: a tip of the connected wallet that may still go
+ *    through, with "Check again", and then how it ended (`held-change.tsx`).
+ *    It is there after a reload too, and in every tab.
  *
- * As the page loads, the only thing asked is whether Varial is in this
- * browser (`freighterStatus()`, which opens no window). The wallet's test XLM
- * is read only after the person connects it, and again once after a change.
+ * As the page loads, Varial is asked once and opens no window
+ * (`freighterStatus()`): a wallet connected before stays connected. A wallet's
+ * test XLM is read once it is connected, and again once after a change.
  *
  * {@link WalletCardView} only draws; {@link WalletCard} finds things out.
  */
@@ -95,6 +101,8 @@ export type ConnectedWallet = {
   readonly onBusy: (busy: boolean) => void;
   /** The wallet's test XLM changed (a payment went through): read it again, once. */
   readonly onChanged: () => void;
+  /** The wallet's payment that may still go through: while there is one, a form sends no other. */
+  readonly held: HeldChangeView;
 };
 
 function afterConnect(answer: ConnectResult): WalletState {
@@ -188,6 +196,8 @@ export function WalletCardView(props: {
   readonly onReadBalance: () => void;
   /** Drawn only for a connected wallet that holds test XLM. */
   readonly children: ReactNode;
+  /** The line about a payment that may still go through, for a connected wallet. */
+  readonly held?: ReactNode;
 }) {
   const { locale, wallet, balance, funding } = props;
   const fundedLink = props.links && funding.added !== null && funding.added.hash !== null ? explorerTxUrl(funding.added.hash) : null;
@@ -347,6 +357,7 @@ export function WalletCardView(props: {
             ) : null}
 
             {balance.kind === 'funded' ? props.children : null}
+            {props.held}
           </>
         ) : null}
       </CardContent>
@@ -364,6 +375,8 @@ export function WalletCard(props: {
   readonly links: boolean;
   /** The caller's part, for a connected wallet that holds test XLM. */
   readonly children: (wallet: ConnectedWallet) => ReactNode;
+  /** Called once each time a held payment of the wallet has ended, told by "Check again" here or by another tab. */
+  readonly onLateEnd: () => void;
 }) {
   const [wallet, setWallet] = useState<WalletState>({ kind: 'checking' });
   const [balance, setBalance] = useState<BalanceState>({ kind: 'reading' });
@@ -372,20 +385,6 @@ export function WalletCard(props: {
   const connectWait = useWait();
   const fundingWait = useWait();
   const balanceTurn = useRef(0);
-
-  useEffect(() => {
-    if (insideTellopPreview()) {
-      setWallet({ kind: 'preview' });
-      return undefined;
-    }
-    let wanted = true;
-    void freighterStatus().then((status) => {
-      if (wanted) setWallet(status.available ? { kind: 'ready', problem: null } : { kind: 'missing' });
-    });
-    return () => {
-      wanted = false;
-    };
-  }, []);
 
   // `keep` leaves on the card what it shows while the answer is awaited; what the answer becomes is `balanceAfter`.
   const readBalance = useCallback((address: string, keep: boolean) => {
@@ -396,6 +395,24 @@ export function WalletCard(props: {
       if (turn === balanceTurn.current) setBalance((before) => balanceAfter(before, answer));
     });
   }, []);
+
+  // As the page loads: a wallet that the person connected before stays connected. Varial opens no window for this.
+  useEffect(() => {
+    if (insideTellopPreview()) {
+      setWallet({ kind: 'preview' });
+      return undefined;
+    }
+    let wanted = true;
+    void freighterStatus().then((status) => {
+      if (!wanted) return;
+      const next = walletAtLoad(status);
+      setWallet(next);
+      if (next.kind === 'connected') readBalance(next.address, false);
+    });
+    return () => {
+      wanted = false;
+    };
+  }, [readBalance]);
 
   const connect = async () => {
     setWallet(wallet.kind === 'wrong-network' ? { ...wallet, busy: true } : { kind: 'connecting' });
@@ -423,6 +440,10 @@ export function WalletCard(props: {
   };
 
   const address = wallet.kind === 'connected' ? wallet.address : null;
+  const held = useHeldChange(address, () => {
+    if (address !== null) readBalance(address, true);
+    props.onLateEnd();
+  });
   return (
     <WalletCardView
       balance={balance}
@@ -430,6 +451,7 @@ export function WalletCard(props: {
       connectWait={connectWait.wait}
       funding={funding}
       fundingWait={fundingWait.wait}
+      held={<HeldChangeLine busy={busy} held={held} locale={props.locale} />}
       intro={props.intro}
       links={props.links}
       locale={props.locale}
@@ -439,7 +461,7 @@ export function WalletCard(props: {
       title={props.title}
       wallet={wallet}
     >
-      {address === null ? null : props.children({ address, busy, onBusy: setBusy, onChanged: () => readBalance(address, true) })}
+      {address === null ? null : props.children({ address, busy, onBusy: setBusy, onChanged: () => readBalance(address, true), held })}
     </WalletCardView>
   );
 }

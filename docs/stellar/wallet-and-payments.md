@@ -234,7 +234,7 @@ async function submitClassicTransaction(signedXdr: string) {
 
 ## Transaction UX Checklist
 
-> **Kit note:** the app's wallet card (`app/wallet-card.tsx`; in the fundraiser, `app/wallet-panel.tsx` and `app/wallet-actions.tsx`) follows this list. Every message is plain words from `lib/i18n/locales/` (never "transaction" or "XDR"), and a finished payment is shown as a Stellar Expert link outside the preview rather than its raw hash.
+> **Kit note:** the app's wallet card shows the current step while the library sends and waits. See `app/wallet-card.tsx` and, in the fundraiser, `app/wallet-panel.tsx` and `app/wallet-actions.tsx`. When the call returns, the card shows the result in words from `lib/i18n/locales/`. Outside the preview, a completed or still pending payment gets a Stellar Expert link at that point. Keep the link for a pending payment and ask the person to check it before trying again. Never show the raw hash, "transaction" or "XDR".
 
 - [ ] Show loading state during wallet signing
 - [ ] Display transaction hash immediately after submission

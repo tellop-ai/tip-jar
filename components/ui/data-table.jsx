@@ -53,6 +53,7 @@
 import * as React from "react"
 import {
   columnFilteringFeature,
+  constructFilterFn,
   createFilteredRowModel,
   createPaginatedRowModel,
   createSortedRowModel,
@@ -96,6 +97,13 @@ import {
   TableRow,
 } from "@/components/ui/table"
 
+const searchWords = (value) => String(value).replace(/[\u0130I\u0131]/gu, "i").toLowerCase().replace(/i\u0307/gu, "i")
+const includesSearchWords = constructFilterFn({
+  ...filterFn_includesString,
+  resolveFilterValue: searchWords,
+  resolveDataValue: (value) => value == null ? undefined : searchWords(value),
+})
+
 /*
  * Registered once, outside the component: this is a description of which parts
  * of the machinery exist, not state, and building it inside the render would
@@ -106,7 +114,7 @@ const features = tableFeatures({
   globalFilteringFeature,
   rowSortingFeature,
   rowPaginationFeature,
-  filterFns: { includesString: filterFn_includesString, equalsString: filterFn_equalsString },
+  filterFns: { includesString: includesSearchWords, equalsString: filterFn_equalsString },
   sortFns: { alphanumeric: sortFn_alphanumeric, text: sortFn_text, datetime: sortFn_datetime, basic: sortFn_basic },
   filteredRowModel: createFilteredRowModel(),
   sortedRowModel: createSortedRowModel(),
@@ -172,6 +180,7 @@ function DataTable({
     columns: preparedColumns,
     data,
     initialState,
+    globalFilterFn: "includesString",
     /*
      * Off, because the machinery watches `data`'s identity rather than what is
      * in it: a fresh array carrying the very same entries counted as a change,

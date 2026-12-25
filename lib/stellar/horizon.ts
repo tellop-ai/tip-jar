@@ -77,7 +77,11 @@ async function lookUpAccount(address: string, endpoints?: Endpoints): Promise<Ac
   if (answer.status !== 200 || !isRecord(answer.body)) {
     return { kind: 'failed', reason: answer.status >= 500 ? 'unreachable' : 'unexpected-answer' };
   }
-  return { kind: 'found', account: answer.body };
+  const account = answer.body;
+  if (account.account_id !== address || (account.id !== undefined && account.id !== address)) {
+    return { kind: 'failed', reason: 'unexpected-answer' };
+  }
+  return { kind: 'found', account };
 }
 
 function readOtherBalance(entry: Record<string, unknown>): OtherBalance | null {
@@ -264,8 +268,10 @@ export async function submitSigned(signedXdr: string, endpoints?: Endpoints): Pr
   const hash = check.hash;
   if (answer.kind === 'unreachable') return { ok: false, reason: 'still-pending', hash };
   if (answer.status === 200) {
-    if (isRecord(answer.body) && answer.body.successful === false) return { ok: false, reason: 'rejected', hash };
-    return { ok: true, hash };
+    if (!isRecord(answer.body) || answer.body.hash !== hash || typeof answer.body.successful !== 'boolean') {
+      return { ok: false, reason: 'still-pending', hash };
+    }
+    return answer.body.successful ? { ok: true, hash } : { ok: false, reason: 'rejected', hash };
   }
   if (answer.status === 504) return { ok: false, reason: 'still-pending', hash };
   if (answer.status === 429) return { ok: false, reason: 'busy', hash };

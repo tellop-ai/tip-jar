@@ -10,9 +10,9 @@
  *    "Try again". It reads the newest page of the record.
  *  - `older`: a press of "Show older". It reads the page that starts where the
  *    last one ended, and only when there is one and nothing is being read.
- *  - `tipsSent`: how many tips went through on this page so far. A count that
- *    went up reads the newest page again, once. The same count asks nothing,
- *    so drawing the list never reads by itself. There is no timer.
+ *  - `tipsSent`: how many tips went through on this page so far, or ended late.
+ *    A count that went up reads the newest page again, once. The same count asks
+ *    nothing, so drawing the list never reads by itself. There is no timer.
  *
  * Each reading takes a turn, and only the latest turn's answer is shown: an
  * answer that comes late never replaces a newer one. What the list shows for
@@ -36,7 +36,7 @@ export type TipsReader = {
   readonly newest: () => void;
   /** Reads the next, older page, when the list has one and nothing is being read. */
   readonly older: () => void;
-  /** Says how many tips went through on this page so far: a count that went up reads the newest page again, once. */
+  /** Says how many tips went through on this page so far, or ended late: a count that went up reads the newest page again, once. */
   readonly tipsSent: (count: number) => void;
 };
 

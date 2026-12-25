@@ -13,6 +13,7 @@
  *    was sent, "it may still arrive" with its link, or a refusal with no link;
  *  - what typing does to that: a refusal goes, a thank-you stays, and the
  *    warning about a tip that may still arrive stays until the next press;
+ *  - what a tip that may still arrive becomes once its end is told late;
  *  - the wallet's test XLM: a reading that fails after a tip keeps the amount
  *    on the card, so the tip form and its thank-you line stay on the page.
  *
@@ -24,7 +25,7 @@ import { test } from 'node:test';
 
 import { balanceAfter, staysWhileRead } from '../app/tip-balance.ts';
 import { checkTip } from '../app/tip-check.ts';
-import { afterTyping, outcomeOf, referenceToShow, sendRests, tipToSend, walletToReadAgain } from '../app/tip-press.ts';
+import { afterLateEnd, afterTyping, outcomeOf, referenceToShow, sendRests, tipToSend, walletToReadAgain } from '../app/tip-press.ts';
 import { STELLAR_PROBLEMS } from '../lib/stellar/network.ts';
 import { BENEFICIARY, FRIEND, WALLET } from './fixtures/stellar/fake-network.mjs';
 import { referenceOf } from './fixtures/tip-jar/payments.mjs';
@@ -41,7 +42,7 @@ function press(over = {}) {
 }
 
 const SENT = Object.freeze({ kind: 'sent', stroops: UNIT, hash: HASH });
-const PENDING = Object.freeze({ kind: 'pending', hash: HASH, edited: false });
+const PENDING = Object.freeze({ kind: 'pending', stroops: UNIT, hash: HASH, edited: false });
 const REFUSED = Object.freeze({ kind: 'refused', reason: 'declined' });
 
 /* ------------------------------------------------------------------------ */
@@ -156,7 +157,7 @@ test('a tip that went through becomes a thank-you for the amount that was sent',
 
 test('a tip whose fate the network did not tell may still arrive: it keeps its link and is not yet changed', () => {
   const outcome = outcomeOf({ ok: false, reason: 'still-pending', hash: HASH }, UNIT);
-  assert.deepEqual(outcome, { kind: 'pending', hash: HASH, edited: false });
+  assert.deepEqual(outcome, { kind: 'pending', stroops: UNIT, hash: HASH, edited: false });
   assert.equal(referenceToShow(outcome), HASH);
 });
 
@@ -192,7 +193,7 @@ test('typing takes a refusal away, keeps a thank-you, and keeps the warning abou
   assert.equal(afterTyping(SENT), SENT);
   // The warning and its link stay; the tip is only marked as changed, which wakes the button.
   const typedOnce = afterTyping(PENDING);
-  assert.deepEqual(typedOnce, { kind: 'pending', hash: HASH, edited: true });
+  assert.deepEqual(typedOnce, { ...PENDING, edited: true });
   assert.equal(referenceToShow(typedOnce), HASH);
   assert.deepEqual(afterTyping(afterTyping(typedOnce)), typedOnce, 'however much is typed');
 });
@@ -210,6 +211,21 @@ test('a tip that may still arrive, step by step: the button rests, typing wakes 
     stroops: BigInt(30_000_000),
     note: 'afiyet olsun!',
   });
+});
+
+/* ------------------------------------------------------------------------ */
+/* What an end that is told late does                                       */
+/* ------------------------------------------------------------------------ */
+
+test('a tip told late to have gone through is a thank-you, and any other end of it is told by the wallet card alone', () => {
+  for (const pending of [PENDING, { ...PENDING, edited: true }]) {
+    assert.deepEqual(afterLateEnd(pending, { hash: HASH, end: 'went-through' }), { kind: 'sent', stroops: PENDING.stroops, hash: HASH });
+    for (const end of ['rejected', 'expired', 'record-gone']) assert.equal(afterLateEnd(pending, { hash: HASH, end }), null, end);
+    assert.equal(afterLateEnd(pending, { hash: null, end: 'unreadable' }), null);
+    // Nothing was told, or it was about another tip.
+    for (const ended of [null, { hash: referenceOf(42), end: 'went-through' }]) assert.equal(afterLateEnd(pending, ended), pending);
+  }
+  for (const outcome of [null, SENT, REFUSED]) assert.equal(afterLateEnd(outcome, { hash: HASH, end: 'went-through' }), outcome);
 });
 
 /* ------------------------------------------------------------------------ */

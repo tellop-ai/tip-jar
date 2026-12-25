@@ -63,9 +63,27 @@ test('missing, malformed and rejected replies do not claim success or retry', as
   assert.equal(calls, 5);
   globalThis.window.tellopDictation.show = async () => { throw new Error('private detail'); };
   assert.deepEqual(await show(), { ok: false, reason: 'failed' });
-  for (const reason of ['unavailable', 'unsupported', 'permission', 'not-ready', 'busy', 'failed']) {
+  for (const reason of ['unavailable', 'unsupported', 'permission', 'not-ready', 'busy', 'failed', 'ai-notice']) {
     globalThis.window.tellopDictation.show = async () => ({ ok: false, reason });
     assert.deepEqual(await show(), { ok: false, reason });
+  }
+});
+
+test('a refused permission keeps its reason and names why only with a detail Tellop gives', async () => {
+  for (const detail of ['signed-out', 'microphone-off', 'ai-paused', 'cancelled']) {
+    globalThis.window = { tellopDictation: { show: async () => ({ ok: false, reason: 'permission', detail }), status: async () => ({ ok: false, reason: 'permission', detail }) } };
+    assert.deepEqual(await show({ language: 'en', mode: 'online' }), { ok: false, reason: 'permission', detail });
+    assert.deepEqual(await status(), { ok: false, reason: 'permission', detail });
+  }
+  for (const [answer, read] of [
+    [{ ok: false, reason: 'permission', detail: 'arbitrary words' }, { ok: false, reason: 'permission' }],
+    [{ ok: false, reason: 'permission' }, { ok: false, reason: 'permission' }],
+    [{ ok: false, reason: 'busy', detail: 'signed-out' }, { ok: false, reason: 'busy' }],
+    [{ ok: false, reason: 'unknown', detail: 'signed-out' }, { ok: false, reason: 'failed' }],
+    [{ ok: true, detail: 'signed-out' }, { ok: true }],
+  ]) {
+    globalThis.window = { tellopDictation: { show: async () => answer } };
+    assert.deepEqual(await show(), read);
   }
 });
 

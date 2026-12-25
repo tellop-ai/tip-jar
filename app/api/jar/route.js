@@ -1,3 +1,4 @@
+import { localRequest, readSmallObject } from '../../../lib/local/requests.js';
 import { DataError, saveJarFor } from '../../../lib/data/index.js';
 import { currentPerson } from '../../../lib/data/person.js';
 
@@ -48,11 +49,12 @@ function sentAsJson(request) {
 
 /** @param {Request} request */
 export async function POST(request) {
+  if (!localRequest(request)) return json({ problem: 'error.cannotChange' }, 403);
   if (!sentAsJson(request)) return json({ problem: 'error.saveRefused' }, 415);
   /** @type {unknown} */
   let payload;
   try {
-    payload = await request.json();
+    payload = await readSmallObject(request);
   } catch {
     return json({ problem: 'error.saveRefused' }, 400);
   }

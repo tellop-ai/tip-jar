@@ -19,8 +19,9 @@
  *  - every state of the wallet card: looking, inside Tellop's preview (a hint
  *    and no button at all), no wallet, not connected, connecting, another
  *    network, no test XLM (with the kit's "Get test XLM"), test XLM (the tip
- *    form), a first reading that failed, and a later reading that failed
- *    with the amount and the tip form kept;
+ *    form), a first reading that failed, a later reading that failed with
+ *    the amount and the tip form kept, and in each of them a tip that may
+ *    still go through, and then how it ended;
  *  - the tip form: the amount said back as it was read, the note's room
  *    counted on its limit, the send button at rest until the tip can be sent,
  *    each step while it works, the owner's thank-you line after a tip, a
@@ -62,6 +63,7 @@ const { default: Page } = await import('../app/page.tsx');
 const { ExampleJar } = await import('../app/example-jar.tsx');
 const { JarFormView } = await import('../app/jar-form.tsx');
 const { JarSign } = await import('../app/jar-sign.tsx');
+const { HeldChangeLine } = await import('../app/held-change.tsx');
 const { TipFormView } = await import('../app/tip-form.tsx');
 const { TipsListView } = await import('../app/tips-list.tsx');
 const { WalletCardView } = await import('../app/wallet-card.tsx');
@@ -605,6 +607,31 @@ test('when the test XLM cannot be read again after a tip, the amount and the tip
     // While a tip is on its way, reading again waits.
     const busy = drawWallet(locale, { wallet: connected, balance: { kind: 'funded', testMoney: '100.0000000', unread: 'busy' }, busy: true });
     assert.deepEqual(buttons(busy), [{ words: t('wallet.tryAgain', locale), rests: true }]);
+  }
+});
+
+test('a tip that may still go through is told on the wallet card whatever its test XLM, and then how it ended', () => {
+  const hash = referenceOf(42);
+  const line = (locale, held) => createElement(HeldChangeLine, { busy: false, held: { checking: false, check: NOTHING, hash: null, ended: null, ...held }, locale });
+  const balances = [{ kind: 'reading' }, { kind: 'not-funded' }, { kind: 'problem', reason: 'busy' }, { kind: 'funded', testMoney: '100.0000000', unread: null }];
+  for (const locale of LANGUAGES) {
+    const connected = { kind: 'connected', address: VISITOR };
+    for (const balance of balances) {
+      const html = drawWallet(locale, { wallet: connected, balance, held: line(locale, { hash }) });
+      assertClean(html);
+      assertShows(html, [problemWords('still-pending', locale)]);
+      assert.deepEqual(buttons(html).at(-1), { words: t('wallet.checkAgain', locale), rests: false }, balance.kind);
+      assert.deepEqual(links(html), [explorerTxUrl(hash)]);
+    }
+    const ends = [['went-through', t('wallet.confirmed', locale)], ['rejected', problemWords('rejected', locale)], ['expired', problemWords('expired', locale)]];
+    for (const [end, words] of ends) {
+      const html = drawWallet(locale, { wallet: connected, balance: balances.at(-1), held: line(locale, { ended: { wallet: VISITOR, hash, end } }) });
+      assertClean(html);
+      assertInOrder(html, [TIP_FORM_STANDS_HERE, words]);
+      assert.deepEqual(buttons(html), []);
+      // One that ran out of time never reached the network: there is nothing to see there.
+      assert.deepEqual(links(html), end === 'expired' ? [] : [explorerTxUrl(hash)]);
+    }
   }
 });
 

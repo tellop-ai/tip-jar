@@ -125,6 +125,23 @@ test('a service that cannot be reached, is busy or answers nonsense is named, ne
   }
 });
 
+test('a different wallet cannot supply our balance or the next payment number', async () => {
+  const replies = [
+    () => horizonAccount(FRIEND, { testMoney: '250.0000000' }),
+    () => Response.json({ id: ME, account_id: YOU, balances: [], sequence: '10' }),
+    () => Response.json({ id: YOU, account_id: ME, balances: [], sequence: '10' }),
+    () => Response.json({ balances: [{ asset_type: 'native', balance: '1' }], sequence: '10' }),
+  ];
+  for (const reply of replies) {
+    await withNetwork(async (network) => {
+      network.horizon(`accounts/${ME}`, reply);
+      const refused = { ok: false, reason: 'unexpected-answer' };
+      assert.deepEqual(await loadBalances(ME, ENDPOINTS), refused);
+      assert.deepEqual(await buildPayment({ from: ME, to: YOU, amount: '5' }, ENDPOINTS), refused);
+    });
+  }
+});
+
 test('an address that is not a valid G address is refused before anything is asked', async () => {
   await withNetwork(async (network) => {
     for (const bad of [ME.toLowerCase(), `${ME}A`, 'CAEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQTD2L', '']) {
@@ -215,6 +232,33 @@ test('a signed payment is sent as a plain form, and its reference code comes bac
     assertPlainRequest(sent, 'POST');
     assert.equal(sent.headers['content-type'], 'application/x-www-form-urlencoded');
     assert.deepEqual([...new URLSearchParams(sent.body).entries()], [['tx', signedXdr]]);
+  });
+});
+
+test('a payment stays pending on a malformed or unrelated receipt, even with status 200', async () => {
+  const { signedXdr, hash } = await signedPayment();
+  const replies = [
+    () => new Response('<html>try again</html>'),
+    () => horizonTransaction('0'.repeat(64)),
+    () => Response.json({ hash: '0'.repeat(64), successful: false }),
+    () => Response.json({ successful: true }),
+    () => Response.json({ hash }),
+    () => Response.json({ hash, successful: 'false' }),
+  ];
+  for (const reply of replies) {
+    await withNetwork(async (network) => {
+      network.horizon('transactions', reply);
+      assert.deepEqual(await submitSigned(signedXdr, ENDPOINTS), { ok: false, reason: 'still-pending', hash });
+      assert.equal(network.requests.length, 1);
+    });
+  }
+});
+
+test('an explicit refusal for the payment we sent is still final', async () => {
+  const { signedXdr, hash } = await signedPayment();
+  await withNetwork(async (network) => {
+    network.horizon('transactions', () => Response.json({ hash, successful: false }));
+    assert.deepEqual(await submitSigned(signedXdr, ENDPOINTS), { ok: false, reason: 'rejected', hash });
   });
 });
 

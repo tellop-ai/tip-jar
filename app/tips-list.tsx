@@ -29,7 +29,7 @@ import type { TipsState } from './tips-view.ts';
  * record, newest first. Nothing is read as the page loads (AGENTS.md rule 3).
  * The record is read on a press of "Show recent tips", "Read again" or "Show
  * older", and once more each time `readAgain` goes up, which is after a tip
- * went through on this page. Never on a timer.
+ * went through on this page, or one's end was told late. Never on a timer.
  *
  * When the record is read and what is asked of it is decided in
  * `tips-reading.ts`; what the card shows for each answer, in `tips-view.ts`.
@@ -64,7 +64,7 @@ function TipRow({ tip, locale, links }: { readonly tip: Tip; readonly locale: Lo
       amount={testMoneyWords(tip.stroops, locale)}
       from={t('tips.from', locale, { wallet: shortAddress(tip.from) })}
       fromTitle={tip.from}
-      noNoteWords={t('tips.noNote', locale)}
+      noNoteWords={t(tip.noteUnavailable ? 'tips.noteUnavailable' : 'tips.noNote', locale)}
       note={tip.note}
       when={sentAtWords(tip.sentAt, locale)}
     >
@@ -201,7 +201,7 @@ export function TipsList(props: {
   /** The jar's wallet address: the record of payments to it is what is read. */
   readonly jar: string;
   readonly links: boolean;
-  /** Goes up by one each time a tip went through on this page: the newest page is then read again, once. */
+  /** Goes up by one each time a tip went through on this page, or its end was told late: the newest page is then read again, once. */
   readonly readAgain: number;
 }) {
   const { jar, readAgain } = props;

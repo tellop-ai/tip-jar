@@ -393,7 +393,10 @@ async function currentSequence(server: rpc.Server, address: string): Promise<Seq
   const entries = isRecord(raw) && Array.isArray(raw.entries) ? raw.entries : [];
   if (entries.length === 0) return { ok: false, reason: 'not-funded' };
   try {
-    return { ok: true, sequence: xdr.LedgerEntryData.fromXDR(entries[0].xdr, 'base64').account().seqNum().toString() };
+    if (entries.length !== 1 || entries[0].key !== key.toXDR('base64')) return { ok: false, reason: 'unexpected-answer' };
+    const account = xdr.LedgerEntryData.fromXDR(entries[0].xdr, 'base64').account();
+    if (StrKey.encodeEd25519PublicKey(account.accountId().ed25519()) !== address) return { ok: false, reason: 'unexpected-answer' };
+    return { ok: true, sequence: account.seqNum().toString() };
   } catch {
     return { ok: false, reason: 'unexpected-answer' };
   }
@@ -558,7 +561,7 @@ export async function sendSigned(signedXdr: string, endpoints?: Endpoints): Prom
     if (problem === 'busy') return { ok: false, status: 'not-sent', reason: 'busy', hash };
     return { ok: false, status: 'pending', reason: problem, hash };
   }
-  const status = isRecord(sent) ? sent.status : undefined;
+  const status = isRecord(sent) && sent.hash === hash ? sent.status : undefined;
   if (status === 'ERROR') {
     return { ok: false, status: 'not-sent', hash, ...refusalOf(sent.errorResultXdr, sent.diagnosticEventsXdr) };
   }
@@ -573,7 +576,7 @@ export async function sendSigned(signedXdr: string, endpoints?: Endpoints): Prom
     } catch {
       continue; // A missed check is not an answer; ask again.
     }
-    if (!isRecord(found)) continue;
+    if (!isRecord(found) || found.txHash !== hash) continue;
     if (found.status === rpc.Api.GetTransactionStatus.SUCCESS) return { ok: true, hash, status: 'success' };
     if (found.status === rpc.Api.GetTransactionStatus.FAILED) {
       return { ok: false, status: 'failed', hash, ...refusalOf(found.resultXdr, found.diagnosticEventsXdr) };

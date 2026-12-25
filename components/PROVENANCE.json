@@ -132,7 +132,7 @@
     },
     {
       "path": "components/ui/breadcrumb.jsx",
-      "sha256": "abf914de0fc7be0d10c319c402d4f3f1f9e02cb738346ed8d30cc592ec6cddf5",
+      "sha256": "88a8083eac87c3b2f125f60e52fa0713ec7382b8d52c50ff29a16db99c28dac1",
       "source": "shadcn-ui",
       "upstreamPath": "registry/base-nova/ui/breadcrumb.tsx"
     },
@@ -198,19 +198,19 @@
     },
     {
       "path": "components/ui/data-table.jsx",
-      "sha256": "cab2325b6bbc5f56d31aa73766730afd04c3d70f86202c253fb80bfc702528b9",
+      "sha256": "88b338b0af0014461de106641b2051cae8b16a063e582181e5d7ceccff2909eb",
       "source": "tellop-daily-work",
       "upstreamPath": "components/ui/data-table.jsx"
     },
     {
       "path": "components/ui/date-field.jsx",
-      "sha256": "a764fb51ea125dc362d56bfae5ffadd432a6263cd88e11a82dd94929229b83b0",
+      "sha256": "ea78423bc93ed3a674e71adae3d77f47eaf6a533e964f9dd6780ca974d276253",
       "source": "tellop",
       "upstreamPath": "components/ui/date-field.jsx"
     },
     {
       "path": "components/ui/dialog.jsx",
-      "sha256": "901b5a5afbe6e3f76c298d0ad744dd8f164d23ddafd9062b759b6949a5a03124",
+      "sha256": "7f5e4907eb9b96b7ca04b1467be45a701f3e2ba53a6bfbb810e675d010b53ee8",
       "source": "shadcn-ui",
       "upstreamPath": "registry/base-nova/ui/dialog.tsx"
     },
@@ -252,7 +252,7 @@
     },
     {
       "path": "components/ui/file-upload.jsx",
-      "sha256": "d1f2a859914947a065be1f5ba4c6c4d004fde95b88c1a20ab5549b75a072a554",
+      "sha256": "7dc3a3d8df0439666f7e67dfdf5ff6856249251a4b0e34c3d615e9a2db524b8b",
       "source": "tellop",
       "upstreamPath": "components/ui/file-upload.jsx"
     },
@@ -330,7 +330,7 @@
     },
     {
       "path": "components/ui/pagination.jsx",
-      "sha256": "d15b10d95ac37fef332e0a91fd52d72fbdd515154890c7a21c3488d878f4e3ec",
+      "sha256": "5db83f0080f77b2db3bf1c0a6178c805ce76bcc394b47326d6cba83bc405911e",
       "source": "shadcn-ui",
       "upstreamPath": "registry/base-nova/ui/pagination.tsx"
     },
@@ -378,13 +378,13 @@
     },
     {
       "path": "components/ui/sheet.jsx",
-      "sha256": "7c68ba674c9694fdfea9d7b4698f450c14078b6c94e08047f87af040663bcf27",
+      "sha256": "0a6acc3866f1bf2fab7154710c309f6e171f35e745f5ed1ad539bdcffb2396b5",
       "source": "shadcn-ui",
       "upstreamPath": "registry/base-nova/ui/sheet.tsx"
     },
     {
       "path": "components/ui/sidebar.jsx",
-      "sha256": "8329efb6f004994a079011489ab87733e836e91813239c2e8ad4faa0c9f01b71",
+      "sha256": "ed1770a6b12879096783e59ed31e420fc05662ca5343af6d19c2d9131f5e703b",
       "source": "shadcn-ui",
       "upstreamPath": "registry/base-nova/ui/sidebar.tsx"
     },
@@ -402,7 +402,7 @@
     },
     {
       "path": "components/ui/spinner.jsx",
-      "sha256": "c6ac649a9a452af6b62d7ee91ff5f56b0fd6cb0ecf4b6f5f657838174c33ce51",
+      "sha256": "5dd920cd06dfd880da1f79802db03e146a39066a4e7bab199b51175603532d3a",
       "source": "shadcn-ui",
       "upstreamPath": "registry/base-nova/ui/spinner.tsx"
     },
@@ -438,7 +438,7 @@
     },
     {
       "path": "components/ui/toast.jsx",
-      "sha256": "ae2c68db2c9962500e466ec8270df3b7d91d10b588b87ea539c6699be18e6c21",
+      "sha256": "a4ae46d56382c4818b673b68a914726f05ef9aabc8a9c4819db48a93ed1ab685",
       "source": "shadcn-ui",
       "upstreamPath": "registry/base-nova/ui/toast.tsx"
     },
@@ -540,7 +540,7 @@
     }
   ],
   "format": 1,
-  "recordedAt": "2026-10-31T22:26:57.655Z",
+  "recordedAt": "2026-12-15T08:46:51.712Z",
   "sources": {
     "reui": {
       "commit": "8a2c701eaf95729f238274d5ce2555a5a8bd23e7",

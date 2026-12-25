@@ -92,6 +92,30 @@ test('an answer without a reference code still counts as funded', async () => {
   });
 });
 
+test('a 200 answer that says funding failed must not add test money to the page', async () => {
+  await withNetwork(async (network) => {
+    network.friendbot(() => Response.json({ hash: HASH, successful: false }));
+    assert.deepEqual(await fundWithTestMoney(ME, ENDPOINTS), { ok: false, reason: 'rejected' });
+    assert.equal(network.requests.length, 1);
+  });
+});
+
+test('an unreadable answer or a missing result does not confirm funding', async () => {
+  for (const answer of [() => new Response('<html>try again</html>'), () => Response.json({}), () => Response.json({ successful: 'true' })]) {
+    await withNetwork(async (network) => {
+      network.friendbot(answer);
+      assert.deepEqual(await fundWithTestMoney(ME, ENDPOINTS), { ok: false, reason: 'unexpected-answer' });
+    });
+  }
+});
+
+test('a funding receipt with just the reference code is still understood', async () => {
+  await withNetwork(async (network) => {
+    network.friendbot(() => Response.json({ hash: HASH }));
+    assert.deepEqual(await fundWithTestMoney(ME, ENDPOINTS), { ok: true, state: 'funded', hash: HASH });
+  });
+});
+
 test('an address that is not a valid G address is refused before Friendbot is asked', async () => {
   await withNetwork(async (network) => {
     for (const bad of [ME.toLowerCase(), 'CAEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQTD2L', `${ME}&addr=x`, '']) {

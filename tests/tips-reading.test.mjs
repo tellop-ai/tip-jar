@@ -203,8 +203,12 @@ test('left to itself, the reader reads the record through the app’s own call, 
     network.restore();
   }
   assert.deepEqual(quiet.seen, []);
-  assert.equal(network.requests.length, 1);
+  assert.equal(network.requests.length, 2);
   const asked = new URL(network.requests[0].url);
+  const smaller = new URL(network.requests[1].url);
+  assert.equal(asked.searchParams.get('join'), 'transactions');
+  assert.equal(smaller.origin + smaller.pathname, asked.origin + asked.pathname);
+  assert.deepEqual([...smaller.searchParams], [['order', 'desc'], ['limit', '2']]);
   assert.equal(`${asked.origin}${asked.pathname}`, `${TESTNET.horizonUrl}/accounts/${JAR}/payments`);
   assert.equal(asked.searchParams.get('order'), 'desc');
   assert.equal(asked.searchParams.get('cursor'), null, 'the newest page starts from no place');

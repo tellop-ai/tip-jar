@@ -54,7 +54,12 @@ export async function fundWithTestMoney(address: string, endpoints?: Endpoints):
   const answer = await requestJson(url.href, { method: 'GET', timeoutMs: FRIENDBOT_TIMEOUT_MS });
   if (answer.kind === 'unreachable') return { ok: false, reason: 'unreachable' };
   if (answer.status === 200) {
-    const hash = isRecord(answer.body) && isTransactionHash(answer.body.hash) ? answer.body.hash : null;
+    if (!isRecord(answer.body)) return { ok: false, reason: 'unexpected-answer' };
+    if (answer.body.successful === false) return { ok: false, reason: 'rejected' };
+    const hash = isTransactionHash(answer.body.hash) ? answer.body.hash : null;
+    if (answer.body.successful !== true && (answer.body.successful !== undefined || hash === null)) {
+      return { ok: false, reason: 'unexpected-answer' };
+    }
     return { ok: true, state: 'funded', hash };
   }
   if (alreadyFunded(answer.body)) return { ok: true, state: 'already-funded' };

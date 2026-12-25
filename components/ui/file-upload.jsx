@@ -62,6 +62,7 @@ import * as React from "react"
 import { PaperclipIcon, UploadIcon, XIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { formatFileSize } from "@/lib/format"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -100,9 +101,7 @@ function allowed(file, accept) {
 /** How big it is, in the units a person reads rather than in bytes. */
 function sizeOf(bytes) {
   if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0) return ""
-  if (bytes < 1024) return `${String(bytes)} B`
-  if (bytes < 1024 * 1024) return `${String(Math.round(bytes / 1024))} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  return formatFileSize(bytes)
 }
 
 /** Two picks of the same file are one file. */

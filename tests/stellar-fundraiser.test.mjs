@@ -343,6 +343,26 @@ test("a refusal named only in the service's diagnostic events is still found", a
   });
 });
 
+test('a reply about another wallet cannot prepare a call for this one', async () => {
+  const mine = ledgerEntriesForAccount(WALLET);
+  const theirs = ledgerEntriesForAccount(FRIEND);
+  for (const entries of [
+    theirs.entries,
+    [{ ...mine.entries[0], xdr: theirs.entries[0].xdr }],
+    [{ ...theirs.entries[0], xdr: mine.entries[0].xdr }],
+    [...mine.entries, ...theirs.entries],
+  ]) {
+    await withNetwork(async (network) => {
+      network.rpc('getLedgerEntries', () => ({ ...mine, entries }));
+      network.rpc('simulateTransaction', () => simulationSuccess(scBool(true)));
+      const reply = await buildWithdraw({ contractId: CONTRACT_ID, source: ME }, ENDPOINTS);
+      assert.equal(reply.ok, false);
+      assert.equal(reply.reason, 'unexpected-answer');
+      assert.deepEqual(network.requests.map((request) => request.json.method), ['getLedgerEntries']);
+    });
+  }
+});
+
 test('a wallet with no test money yet is "not funded" before anything is simulated', async () => {
   await withNetwork(async (network) => {
     network.rpc('getLedgerEntries', () => noLedgerEntries());
@@ -407,6 +427,39 @@ test('a signed change is sent once and checked on until the network confirms it'
     );
     for (const request of network.requests) assertRpcRequest(request, request.json.method);
   });
+});
+
+test('a refusal for another change is ignored while waiting for our own result', async () => {
+  const { signedXdr, hash } = await signedContribution();
+  await withNetwork(async (network) => {
+    network.rpc('sendTransaction', () => sendAnswer('DUPLICATE', hash));
+    const replies = [transactionAnswer('FAILED', '0'.repeat(64)), transactionAnswer('SUCCESS', hash)];
+    network.rpc('getTransaction', () => replies.shift());
+    assert.deepEqual(await sendSigned(signedXdr, ENDPOINTS), { ok: true, hash, status: 'success' });
+    assert.deepEqual(network.requests.map((request) => request.json.method), ['sendTransaction', 'getTransaction', 'getTransaction']);
+  });
+});
+
+test('unidentified results leave the original change pending without sending it again', async () => {
+  const { signedXdr, hash } = await signedContribution();
+  await withNetwork(async (network) => {
+    network.rpc('sendTransaction', () => sendAnswer('PENDING', hash));
+    network.rpc('getTransaction', () => transactionAnswer('SUCCESS', undefined));
+    assert.deepEqual(await sendSigned(signedXdr, ENDPOINTS), { ok: false, status: 'pending', reason: 'still-pending', hash });
+    assert.equal(network.requests.filter((request) => request.json.method === 'sendTransaction').length, 1);
+    assert.equal(network.requests.filter((request) => request.json.method === 'getTransaction').length, 30);
+  });
+});
+
+test('an unrelated send response cannot make it safe to send the same change again', async () => {
+  const { signedXdr, hash } = await signedContribution();
+  for (const status of ['ERROR', 'TRY_AGAIN_LATER']) {
+    await withNetwork(async (network) => {
+      network.rpc('sendTransaction', () => sendAnswer(status, '0'.repeat(64)));
+      assert.deepEqual(await sendSigned(signedXdr, ENDPOINTS), { ok: false, status: 'pending', reason: 'unexpected-answer', hash });
+      assert.equal(network.requests.length, 1);
+    });
+  }
 });
 
 test('a change the contract refused on the network comes back failed, by name', async () => {

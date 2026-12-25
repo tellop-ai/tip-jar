@@ -1,6 +1,7 @@
 import * as React from "react"
 
 import { cn } from "@/lib/utils"
+import { t } from "@/lib/i18n"
 import { Button } from "@/components/ui/button"
 import { ChevronLeftIcon, ChevronRightIcon, MoreHorizontalIcon } from "lucide-react"
 
@@ -11,7 +12,7 @@ function Pagination({
   return (
     <nav
       role="navigation"
-      aria-label="pagination"
+      aria-label={t("ui.paginationLabel")}
       data-slot="pagination"
       className={cn("mx-auto flex w-full justify-center", className)}
       {...props}
@@ -64,12 +65,12 @@ function PaginationLink({
 
 function PaginationPrevious({
   className,
-  text = "Previous",
+  text = t("ui.paginationPrevious"),
   ...props
 }) {
   return (
     <PaginationLink
-      aria-label="Go to previous page"
+      aria-label={t("ui.paginationGoPrevious")}
       size="default"
       className={cn("pl-1.5!", className)}
       {...props}
@@ -82,12 +83,12 @@ function PaginationPrevious({
 
 function PaginationNext({
   className,
-  text = "Next",
+  text = t("ui.paginationNext"),
   ...props
 }) {
   return (
     <PaginationLink
-      aria-label="Go to next page"
+      aria-label={t("ui.paginationGoNext")}
       size="default"
       className={cn("pr-1.5!", className)}
       {...props}

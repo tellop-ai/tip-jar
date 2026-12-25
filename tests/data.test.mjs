@@ -113,6 +113,63 @@ test('exported model actions and atomic batches use the direct client', async ()
   assert.equal(owner.notes[0].body, 'from batch');
 });
 
+test('a single change that was answered stays when a group of changes beside it is refused', async () => {
+  const turns = async (count) => {
+    for (let turn = 0; turn < count; turn += 1) await Promise.resolve();
+  };
+  const broken = [];
+  let sentWhileTheGroupWasOpen = 0;
+  let refusedBesideAnAnswer = 0;
+  for (const singleStartsLater of [-3, -2, -1, 0, 1, 2, 3]) {
+    for (let round = 0; round < 6; round += 1) {
+      const id = `one-at-a-time-${singleStartsLater}-${round}`;
+      const read = [{ model: 'Person', action: 'findUnique', args: { where: { id } } }];
+      await modelAction('Person', 'create', { data: { id, name: 'open' } });
+      let moment = 0;
+      let groupOpened = 0;
+      let groupEnded = 0;
+      let singleSent = 0;
+      const addsANoteWhileOpen = (async () => {
+        await turns(-singleStartsLater);
+        await modelBatch(read);
+        groupOpened = moment += 1;
+        try {
+          await modelBatch([
+            { model: 'Note', action: 'create', args: { data: { ownerId: id, body: 'added while open', createdAt: 'now' } } },
+            { model: 'Person', action: 'update', args: { where: { id, name: 'open' }, data: { name: 'open' } } },
+          ]);
+          return 'kept';
+        } catch {
+          return 'refused';
+        } finally {
+          groupEnded = moment += 1;
+        }
+      })();
+      const closes = (async () => {
+        await turns(singleStartsLater);
+        await modelBatch(read);
+        singleSent = moment += 1;
+        try {
+          await modelAction('Person', 'update', { where: { id, name: 'open' }, data: { name: 'closing' } });
+          return 'answered';
+        } catch {
+          return 'refused';
+        }
+      })();
+      const [group, single] = await Promise.all([addsANoteWhileOpen, closes]);
+      const after = await modelAction('Person', 'findUnique', { where: { id }, include: { notes: true } });
+      if (groupOpened < singleSent && singleSent < groupEnded) sentWhileTheGroupWasOpen += 1;
+      if (group === 'refused' && single === 'answered') refusedBesideAnAnswer += 1;
+      if (single !== 'answered') broken.push(`${id}: the single change was ${single}`);
+      else if (after.name !== 'closing') broken.push(`${id}: the single change was answered, then read back as ${after.name}`);
+      if (after.notes.length !== (group === 'kept' ? 1 : 0)) broken.push(`${id}: the ${group} group left ${after.notes.length} notes`);
+    }
+  }
+  assert.deepEqual(broken, []);
+  assert.ok(sentWhileTheGroupWasOpen > 0, 'no single change was sent while a group was open, so this proved nothing');
+  assert.ok(refusedBesideAnAnswer > 0, 'no group was refused beside an answered single change, so this proved nothing');
+});
+
 test('contained model actions distinguish an unconfirmed save from a refusal', async () => {
   const key = Symbol.for('tellop.internalRecordsAction');
   const prior = process.env.TELLOP_INTERNAL_RECORDS;

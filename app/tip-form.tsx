@@ -1,7 +1,7 @@
 'use client';
 
 import { Heart, TriangleAlert } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { FormEvent } from 'react';
 
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
@@ -19,7 +19,7 @@ import { JarNote } from './jar-note.tsx';
 import type { Jar } from './jar-shape.ts';
 import { problemWords } from './stellar-problems.ts';
 import { checkTip } from './tip-check.ts';
-import { afterTyping, outcomeOf, referenceToShow, sendRests, tipToSend, walletToReadAgain } from './tip-press.ts';
+import { afterLateEnd, afterTyping, outcomeOf, referenceToShow, sendRests, tipToSend, walletToReadAgain } from './tip-press.ts';
 import type { TipOutcome } from './tip-press.ts';
 import { shortAddress, testMoneyWords } from './tip-text.ts';
 import { WaitButton, useWait } from './wallet-card.tsx';
@@ -44,9 +44,13 @@ import type { ChangeWait } from './wallet-wait.ts';
  *    line under the button stays away while the receipt is there.
  *  - When it did not, the reason shows in words and what the visitor typed is
  *    kept.
- *  - When the network did not tell, the tip may still arrive: the form says
- *    so, links to it on Stellar Expert, and rests the button until the visitor
- *    changes something.
+ *  - When the network did not tell, the tip may still arrive: the wallet card
+ *    says so under the form, with "Check again" (`held-change.tsx`), and the
+ *    form rests until its end is known. Then the form does what it does at
+ *    once for any other tip: the receipt and emptied boxes, or, when it did not
+ *    go through, what was typed is ready to be sent again. When nobody can say
+ *    any more how it ended, the boxes are emptied too: the visitor looks in
+ *    their wallet before they type that tip again.
  *
  * What a press sends and what its answer becomes is decided in `tip-press.ts`.
  * {@link TipFormView} only draws; {@link TipForm} holds what was typed.
@@ -104,7 +108,7 @@ export function TipFormView(props: {
   readonly note: string;
   /** The step underway, while the button works. */
   readonly wait: ChangeWait | null;
-  /** Whether anything on the wallet card is underway. */
+  /** Whether anything on the wallet card is underway, or a tip may still go through: the boxes and the button rest. */
   readonly busy: boolean;
   readonly outcome: TipOutcome | null;
   /** Whether Stellar Expert links may be drawn: never inside Tellop's preview. */
@@ -136,7 +140,7 @@ export function TipFormView(props: {
           aria-invalid={check.amountProblem !== null}
           autoComplete="off"
           className="jar-amount"
-          disabled={props.wait !== null}
+          disabled={props.busy}
           id={`${ids}-amount`}
           inputMode="decimal"
           onChange={(event) => props.onAmount(event.target.value)}
@@ -155,7 +159,7 @@ export function TipFormView(props: {
           aria-describedby={`${ids}-note-hint ${ids}-note-room`}
           aria-invalid={!check.noteFits}
           autoComplete="off"
-          disabled={props.wait !== null}
+          disabled={props.busy}
           id={`${ids}-note`}
           onChange={(event) => props.onNote(event.target.value)}
           value={props.note}
@@ -204,9 +208,25 @@ export function TipForm(props: {
   const [outcome, setOutcome] = useState<TipOutcome | null>(null);
   const { wait, run } = useWait();
 
+  const busy = wallet.busy || wallet.held.hash !== null;
+
+  /** Boxes that still held a tip that went through would send it once more. */
+  const empty = () => {
+    setAmount('');
+    setNote('');
+  };
+
+  // The end can also be told late, here or in another tab.
+  const late = afterLateEnd(outcome, wallet.held.ended);
+  useEffect(() => {
+    if (late === outcome) return;
+    setOutcome(late);
+    if (outcome?.kind === 'pending' && wallet.held.mayHaveGoneThrough(outcome.hash)) empty();
+  });
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const tip = tipToSend({ locale, from: wallet.address, busy: wallet.busy, jar, amount, note, outcome });
+    const tip = tipToSend({ locale, from: wallet.address, busy, jar, amount, note, outcome });
     if (tip === null) return;
     setOutcome(null);
     const answer = await run((onStage) => sendTip(tip, onStage).catch(() => UNEXPECTED), wallet.onBusy);
@@ -214,15 +234,16 @@ export function TipForm(props: {
     setOutcome(next);
     if (walletToReadAgain(next)) wallet.onChanged();
     if (next.kind !== 'sent') return;
-    setAmount('');
-    setNote('');
+    empty();
     props.onSent();
   };
 
+  // The wallet card's own line speaks of a tip that may still arrive.
+  const shown = outcome?.kind === 'pending' && wallet.held.holds(outcome.hash) ? null : outcome;
   return (
     <TipFormView
       amount={amount}
-      busy={wallet.busy}
+      busy={busy}
       jar={jar}
       links={props.links}
       locale={locale}
@@ -236,7 +257,7 @@ export function TipForm(props: {
         setOutcome(afterTyping);
       }}
       onSubmit={(event) => void submit(event)}
-      outcome={outcome}
+      outcome={shown}
       wait={wait}
     />
   );
